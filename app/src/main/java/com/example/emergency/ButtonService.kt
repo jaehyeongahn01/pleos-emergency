@@ -88,10 +88,21 @@ class ButtonService : AccessibilityService() {
             }
             pressTimes.add(now)
             EventLog.add(this, "KEY MUTE 연속 ${pressTimes.size}/$PRESS_COUNT")
+            // '작동 테스트' 화면이 열려 있으면 실제 신고 없이 횟수만 알려 준다.
+            val testing = TestMode.active
             if (pressTimes.size >= PRESS_COUNT) {
                 val span = pressTimes.last() - pressTimes.first()
                 pressTimes.clear()
-                recordDetection("MUTE ${PRESS_COUNT}회 연속 누름 인식 (${span}ms)")
+                if (testing) {
+                    EventLog.add(this, "TEST MUTE ${PRESS_COUNT}회 연속 누름 확인 (${span}ms, 실제 신고 없음)")
+                    ReportLog.add(this, ReportLog.Entry(System.currentTimeMillis(), test = true,
+                        foreground = foregroundPackage, message = null))
+                    TestMode.listener?.onCompleted()
+                } else {
+                    recordDetection("MUTE ${PRESS_COUNT}회 연속 누름 인식 (${span}ms)")
+                }
+            } else if (testing) {
+                TestMode.listener?.onProgress(pressTimes.size)
             }
         }
         return false // 이벤트를 소비하지 않음
@@ -111,7 +122,7 @@ class ButtonService : AccessibilityService() {
 
     /** 신고 메시지를 만든다. 실제 발송은 아직 없다 (ReportMessage.onDetected 참고). */
     private fun onEmergencyDetected() {
-        runCatching { ReportMessage.onDetected(this, System.currentTimeMillis()) }
+        runCatching { ReportMessage.onDetected(this, System.currentTimeMillis(), foregroundPackage) }
             .onFailure { EventLog.add(this, "REPORT 메시지 생성 실패: ${it.javaClass.simpleName}") }
         // TODO: GPS 위치 연동, 메시지 실제 발송 (발송 방식 결정 후)
     }
@@ -143,6 +154,14 @@ class ButtonService : AccessibilityService() {
         const val KEY_COUNT = "count"
         /** 인식 당시의 시스템 부팅 횟수 */
         const val KEY_DETECT_BOOT = "detect_boot"
+
+        /** 접근성 설정에서 이 서비스가 켜져 있는지 */
+        fun isEnabled(context: android.content.Context): Boolean {
+            val enabled = android.provider.Settings.Secure.getString(
+                context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            return enabled.split(':').any { it.startsWith("${context.packageName}/") && it.endsWith("ButtonService") }
+        }
 
         /** 시스템 부팅 횟수 (재부팅할 때마다 1씩 증가). 못 읽으면 -1 */
         fun currentBootCount(context: android.content.Context): Int =

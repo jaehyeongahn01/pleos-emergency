@@ -7,15 +7,23 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_app_normal"
         android:label="@string/app_name"
-        android:theme="@android:style/Theme.DeviceDefault">
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -38,19 +46,11 @@
             </intent-filter>
         </receiver>
 
-        <!-- 사용법 안내: 짧은 설명 화면이라 주행 중에도 볼 수 있게 DO 선언 -->
+        <!-- 신고 설정 값 편집: 키보드 입력이 필요하므로 정차 중에만 사용 (DO 선언 안 함) -->
         <activity
-            android:name=".GuideActivity"
-            android:exported="false">
-            <meta-data
-                android:name="distractionOptimized"
-                android:value="true" />
-        </activity>
-
-        <!-- 신고 메시지 설정: 키보드 입력이 필요하므로 정차 중에만 사용 (DO 선언 안 함) -->
-        <activity
-            android:name=".SettingsActivity"
-            android:exported="false" />
+            android:name=".EditActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".ButtonService"

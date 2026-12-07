@@ -13,10 +13,11 @@ import android.graphics.Typeface
 import android.view.View
 
 /**
- * 사용법 안내에 쓰는 그림. 이미지 파일 없이 코드로 그린다.
- *  - DISPLAY: Pleos 화면 배치와 파란 점 위치
- *  - WHEEL:   핸들과 강조한 MUTE 버튼
- *  - HELP:    앱 화면 위쪽의 도움말 버튼
+ * 사용법 안내에 쓰는 그림.
+ *  - DISPLAY_PLAIN / DISPLAY_DOT: 에뮬레이터에서 찍은 실제 Pleos 화면 위에 설명 표시
+ *  - WHEEL: 제공받은 오디오 버튼 사진 위에 MUTE 버튼 강조
+ *  - HELP:  왼쪽 메뉴의 '도움말' 위치 (코드로 그린 작은 그림)
+ *  - OFF:   홈 화면의 '인식 표시 끄기' 버튼 위치 (코드로 그린 작은 그림)
  */
 class GuideArt(
     context: Context,
@@ -42,8 +43,8 @@ class GuideArt(
             Kind.DISPLAY_PLAIN -> drawScreenshot(c, R.drawable.guide_screen_plain, withDot = false)
             Kind.DISPLAY_DOT -> drawScreenshot(c, R.drawable.guide_screen_dot, withDot = true)
             Kind.WHEEL -> drawWheel(c)
-            Kind.HELP -> drawAppButtons(c, highlight = 0, caption = "사용법을 다시 보려면\n앱을 열고 '도움말'을 누르세요")
-            Kind.OFF -> drawAppButtons(c, highlight = 2, caption = "파란 점을 끄려면\n앱을 열고 '인식 표시 끄기'를 누르세요")
+            Kind.HELP -> drawMenuMini(c)
+            Kind.OFF -> drawOffMini(c)
         }
     }
 
@@ -116,30 +117,55 @@ class GuideArt(
         tag(c, "빠르게 4번 누르세요", x(330f), y(100f), h * 0.07f)
     }
 
-    // ── 앱 화면의 버튼들 (도움말 / 인식 표시 끄기) ───────────────────
-    private fun drawAppButtons(c: Canvas, highlight: Int, caption: String) {
+    // ── 왼쪽 메뉴에서 '도움말' 위치 ───────────────────────────────
+    private fun drawMenuMini(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        fill(c, RectF(0f, 0f, w, h), Ui.BG, 14f * d)
-        text(c, "강도 몰래 신고", w * 0.05f, h * 0.20f, h * 0.075f, Color.WHITE, bold = true)
-        val names = listOf("도움말", "신고 메시지 설정", "인식 표시 끄기")
-        val widths = listOf(0.20f, 0.32f, 0.28f)
-        var x = w * 0.05f
+        fill(c, RectF(0f, 0f, w, h), Ui.BG_TOP, 14f * d)
+        // 로고 줄
+        text(c, "강도 몰래 신고", w * 0.07f, h * 0.12f, h * 0.06f, Color.WHITE, bold = true)
+        val names = listOf("홈", "신고 설정", "작동 테스트", "신고 기록", "도움말")
+        val itemH = h * 0.125f
+        val top = h * 0.2f
         names.forEachIndexed { i, n ->
-            val bw = w * widths[i]
-            val rect = RectF(x, h * 0.32f, x + bw, h * 0.52f)
-            fill(c, rect, if (i == highlight) Ui.ACCENT else Ui.SURFACE, 10f * d)
-            text(c, n, rect.left + bw * 0.1f, rect.centerY() + h * 0.022f, h * 0.055f, Color.WHITE)
-            if (i == highlight) {
+            val r = RectF(w * 0.04f, top + i * (itemH + h * 0.018f), w * 0.40f, top + i * (itemH + h * 0.018f) + itemH)
+            val on = i == names.lastIndex
+            if (on) fill(c, r, Ui.NAV_LEFT, 10f * d)
+            text(c, n, r.left + w * 0.04f, r.centerY() + h * 0.02f, h * 0.056f, if (on) Color.WHITE else Ui.MUTED, bold = on)
+            if (on) {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 3f * d
                 paint.color = Color.rgb(255, 80, 80)
-                c.drawRoundRect(RectF(rect.left - 8f * d, rect.top - 8f * d, rect.right + 8f * d, rect.bottom + 8f * d),
-                    12f * d, 12f * d, paint)
+                c.drawRoundRect(RectF(r.left - 6f * d, r.top - 6f * d, r.right + 6f * d, r.bottom + 6f * d), 12f * d, 12f * d, paint)
+                tag(c, "여기를 누르세요", r.right + w * 0.07f, r.centerY() + h * 0.02f, h * 0.056f)
             }
-            x += bw + w * 0.03f
         }
-        label(c, caption, w * 0.05f, h * 0.70f, h * 0.06f)
+    }
+
+    // ── 홈 화면의 '인식 표시 끄기' 위치 ───────────────────────────
+    private fun drawOffMini(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        fill(c, RectF(0f, 0f, w, h), Ui.BG_TOP, 14f * d)
+        val card = RectF(w * 0.05f, h * 0.10f, w * 0.95f, h * 0.90f)
+        fill(c, card, Ui.CARD, 18f * d)
+        // 방패
+        val shield = ShieldDrawable(Color.parseColor("#F2F7FF"), Color.parseColor("#8DB7F5"), Color.parseColor("#1F66D6"))
+        val sz = h * 0.34f
+        shield.setBounds((card.left + w * 0.07f).toInt(), (card.top + h * 0.12f).toInt(),
+            (card.left + w * 0.07f + sz).toInt(), (card.top + h * 0.12f + sz).toInt())
+        shield.draw(c)
+        text(c, "신호가 인식되었습니다", card.left + w * 0.07f + sz + w * 0.04f, card.top + h * 0.22f, h * 0.065f, Color.WHITE, bold = true)
+        text(c, "화면의 파란 점은 아래 버튼으로 끌 수 있습니다", card.left + w * 0.07f + sz + w * 0.04f, card.top + h * 0.31f, h * 0.045f, Ui.SUB)
+        // 버튼
+        val btn = RectF(card.left + w * 0.07f + sz + w * 0.04f, card.top + h * 0.38f, card.left + w * 0.07f + sz + w * 0.04f + w * 0.40f, card.top + h * 0.38f + h * 0.15f)
+        fill(c, btn, Ui.BUTTON_LEFT, 40f * d)
+        text(c, "인식 표시 끄기", btn.left + w * 0.06f, btn.centerY() + h * 0.02f, h * 0.056f, Color.WHITE, bold = true)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f * d
+        paint.color = Color.rgb(255, 80, 80)
+        c.drawRoundRect(RectF(btn.left - 6f * d, btn.top - 6f * d, btn.right + 6f * d, btn.bottom + 6f * d), 44f * d, 44f * d, paint)
+        tag(c, "여기를 누르세요", btn.left, btn.bottom + h * 0.11f, h * 0.05f)
     }
 
     // ── 그리기 도우미 ─────────────────────────────────────────────

@@ -72,11 +72,19 @@ object ReportMessage {
             .replace("{차량}", s.vehicle.ifBlank { "(차량 정보 미입력)" })
     }
 
+    /** 설정 화면에 보여 줄 수신 번호 요약. 예: "010-1111-2222 외 1명" */
+    fun receiversSummary(s: Settings): String = when {
+        s.receivers.isEmpty() -> ""
+        s.receivers.size == 1 -> s.receivers[0]
+        else -> "${s.receivers[0]} 외 ${s.receivers.size - 1}명"
+    }
+
     /** 감지되었을 때 호출. 메시지를 만들어 기록한다. (실제 발송은 아직 없음) */
-    fun onDetected(context: Context, timeMillis: Long) {
+    fun onDetected(context: Context, timeMillis: Long, foreground: String = "?") {
         val s = load(context)
         val message = build(s, timeMillis)
         prefs(context).edit().putString(KEY_LAST_MESSAGE, message).apply()
+        ReportLog.add(context, ReportLog.Entry(timeMillis, test = false, foreground = foreground, message = message))
         val to = if (s.receivers.isEmpty()) "수신 번호 없음" else "수신 ${s.receivers.size}명"
         EventLog.add(context, "REPORT 메시지 생성 ($to, 발송은 미구현): ${message.lineSequence().first()}")
     }

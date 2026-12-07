@@ -1,40 +1,43 @@
 package com.example.emergency
 
 import android.app.Activity
-import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.view.Gravity
-import android.widget.Button
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
- * 검증용 화면.
- * - 접근성 서비스(버튼 감지) 켜짐 여부
- * - MUTE 4번 연속 누르기 인식 여부(마지막 시각, 누적 횟수, 당시 포그라운드 앱)
- * - 버튼 관련 이벤트 로그
+ * 앱의 모든 화면을 담는 틀: 위쪽 로고, 왼쪽 메뉴, 오른쪽 내용.
+ * 메뉴: 홈 / 신고 설정 / 작동 테스트 / 신고 기록 / 도움말.
+ * 앱을 처음 열면 도움말부터 보여 주고, 그 뒤로는 홈으로 시작한다.
+ * (신고 값을 고치는 화면만 키보드가 필요해서 [EditActivity]로 따로 열린다.)
  */
 class MainActivity : Activity() {
 
-    private val handler = Handler(Looper.getMainLooper())
-    private lateinit var serviceStatus: TextView
-    private lateinit var detectStatus: TextView
-    private lateinit var logView: TextView
-    private lateinit var scroll: ScrollView
+    enum class Section(val label: String, val icon: List<String>) {
+        HOME("홈", Icons.HOME),
+        SETTINGS("신고 설정", Icons.GEAR),
+        TEST("작동 테스트", Icons.FLASK),
+        RECORDS("신고 기록", Icons.LIST),
+        HELP("도움말", Icons.HELP),
+    }
 
-    private val refresh = object : Runnable {
+    private class NavItem(val row: LinearLayout, val accent: View, val icon: android.widget.ImageView, val label: TextView)
+
+    private lateinit var content: FrameLayout
+    private val screens = HashMap<Section, Screen>()
+    private val navItems = HashMap<Section, NavItem>()
+    private var current: Section? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val ticker = object : Runnable {
         override fun run() {
-            render()
+            current?.let { screens[it]?.tick() }
             handler.postDelayed(this, 1_000L)
         }
     }
@@ -43,116 +46,129 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         EventLog.add(this, "ACTIVITY onCreate")
         ButtonService.clearIfNewBoot(this)
-        // 앱을 처음 열었을 때는 사용법을 먼저 보여 준다 (이후엔 '도움말' 버튼)
-        if (savedInstanceState == null && !GuideActivity.isSeen(this)) {
-            startActivity(Intent(this, GuideActivity::class.java))
-        }
+        setContentView(buildShell())
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 32, 32, 32)
-        }
+        val saved = savedInstanceState?.getString(KEY_SECTION)?.let { runCatching { Section.valueOf(it) }.getOrNull() }
+        select(saved ?: if (HelpScreen.isSeen(this)) Section.HOME else Section.HELP)
+    }
 
-        serviceStatus = TextView(this).apply { textSize = 28f }
-        detectStatus = TextView(this).apply {
-            textSize = 40f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(24, 48, 24, 48)
-        }
-
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            textSize = 24f
-            isAllCaps = false
-            minHeight = 110
-            setOnClickListener { action() }
-            buttons.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        button("도움말") { startActivity(Intent(this, GuideActivity::class.java)) }
-        button("신고 메시지 설정") { startActivity(Intent(this, SettingsActivity::class.java)) }
-        button("접근성 설정 열기") {
-            try {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            } catch (e: Exception) {
-                Toast.makeText(this, "접근성 설정 화면을 열 수 없음: ${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
-            }
-        }
-        button("인식 표시 끄기") {
-            // 왼쪽 위 점만 끈다. 누적 횟수와 로그는 남긴다.
-            getSharedPreferences(ButtonService.PREFS, MODE_PRIVATE).edit()
-                .remove(ButtonService.KEY_LAST_DETECT).apply()
-            EventLog.add(this, "ACTIVITY 인식 표시 끄기")
-            render()
-        }
-        button("인식 기록 초기화") {
-            getSharedPreferences(ButtonService.PREFS, MODE_PRIVATE).edit().clear().apply()
-            EventLog.clear(this)
-            render()
-        }
-
-        logView = TextView(this).apply {
-            typeface = Typeface.MONOSPACE
-            textSize = 18f
-            setPadding(8, 16, 8, 16)
-        }
-        scroll = ScrollView(this).apply { addView(logView) }
-
-        root.addView(serviceStatus)
-        root.addView(detectStatus, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = 16; bottomMargin = 16
-        })
-        root.addView(buttons)
-        root.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        current?.let { outState.putString(KEY_SECTION, it.name) }
     }
 
     override fun onResume() {
         super.onResume()
-        handler.post(refresh)
+        current?.let { screens[it]?.onShow() }
+        handler.removeCallbacks(ticker)
+        handler.postDelayed(ticker, 1_000L)
     }
 
     override fun onPause() {
-        handler.removeCallbacks(refresh)
+        handler.removeCallbacks(ticker)
+        current?.let { screens[it]?.onHide() }
         super.onPause()
     }
 
-    private fun isServiceEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        return enabled.split(':').any { it.startsWith("$packageName/") && it.endsWith("ButtonService") }
-    }
-
-    private fun render() {
-        val on = isServiceEnabled()
-        serviceStatus.text = if (on) "버튼 감지 서비스: 켜짐" else "버튼 감지 서비스: 꺼짐 (접근성 설정에서 켜야 함)"
-        serviceStatus.setTextColor(if (on) Color.rgb(0, 128, 0) else Color.rgb(200, 0, 0))
-
-        val prefs = getSharedPreferences(ButtonService.PREFS, MODE_PRIVATE)
-        val last = prefs.getLong(ButtonService.KEY_LAST_DETECT, 0L)
-        if (last == 0L) {
-            val count = prefs.getInt(ButtonService.KEY_COUNT, 0)
-            detectStatus.text = "MUTE ${ButtonService.PRESS_COUNT}번 연속 누르기: 대기 중" +
-                if (count > 0) "\n(지금까지 누적 ${count}회 인식)" else ""
-            detectStatus.setTextColor(Color.DKGRAY)
-            detectStatus.setBackgroundColor(Color.rgb(235, 235, 235))
-        } else {
-            val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(last))
-            val count = prefs.getInt(ButtonService.KEY_COUNT, 0)
-            val fg = prefs.getString(ButtonService.KEY_LAST_FOREGROUND, "?")
-            detectStatus.text = "신고 패턴 인식됨\n$time  (누적 ${count}회)\n당시 화면: $fg"
-            detectStatus.setTextColor(Color.WHITE)
-            detectStatus.setBackgroundColor(Color.rgb(200, 0, 0))
+    // ── 틀 만들기 ───────────────────────────────────────────────
+    private fun buildShell(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.background()
         }
 
-        val lines = EventLog.readLast(this, 1000).lines()
-            .filter { it.contains("| KEY ") || it.contains("| DETECT ") || it.contains("| A11Y ") || it.contains("| OVERLAY ") || it.contains("표시 끄기") || it.contains("| BOOT ") }
-            .takeLast(60)
-        logView.text = if (lines.isEmpty()) "(버튼 이벤트 없음)" else lines.joinToString("\n")
-        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        // 위: 로고 + 앱 이름
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 40), 0, Ui.dp(this@MainActivity, 40), 0)
+            addView(Ui.logo(this@MainActivity, 60), Ui.lin(Ui.dp(this@MainActivity, 60), Ui.dp(this@MainActivity, 60)).apply {
+                rightMargin = Ui.dp(this@MainActivity, 22)
+            })
+            addView(Ui.text(this@MainActivity, getString(R.string.app_name), 36f, Ui.TEXT, bold = true))
+        }
+        root.addView(header, Ui.lin(Ui.MATCH, Ui.dp(this, 116)))
+
+        // 아래: 왼쪽 메뉴 + 오른쪽 내용
+        val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val side = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 24), Ui.dp(this@MainActivity, 8), Ui.dp(this@MainActivity, 8), Ui.dp(this@MainActivity, 24))
+        }
+        Section.values().forEach { sec ->
+            val item = navItem(sec)
+            navItems[sec] = item
+            side.addView(wrapNav(item), Ui.lin(Ui.MATCH, Ui.dp(this, 108)).apply { bottomMargin = Ui.dp(this@MainActivity, 14) })
+        }
+        body.addView(side, Ui.lin(Ui.dp(this, 320), Ui.MATCH))
+
+        content = FrameLayout(this)
+        body.addView(content, Ui.lin(0, Ui.MATCH, 1f))
+        root.addView(body, Ui.lin(Ui.MATCH, 0, 1f))
+        return root
+    }
+
+    private fun navItem(sec: Section): NavItem {
+        val icon = Ui.icon(this, sec.icon, 44, Ui.SUB, 1.7f)
+        val label = Ui.text(this, sec.label, 31f, Ui.SUB)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 36), 0, Ui.dp(this@MainActivity, 16), 0)
+            addView(icon, Ui.lin(Ui.dp(this@MainActivity, 44), Ui.dp(this@MainActivity, 44)).apply {
+                rightMargin = Ui.dp(this@MainActivity, 26)
+            })
+            addView(label)
+            Ui.ripple(this, 22)
+            setOnClickListener { select(sec) }
+        }
+        val accent = View(this).apply {
+            background = Ui.shape(this@MainActivity, Ui.ACCENT_LIGHT, 3)
+            visibility = View.INVISIBLE
+        }
+        return NavItem(row, accent, icon, label)
+    }
+
+    /** 메뉴 한 칸 = 눌리는 줄 + 왼쪽의 파란 막대(선택 표시) */
+    private fun wrapNav(item: NavItem): FrameLayout = FrameLayout(this).apply {
+        addView(item.row, Ui.frame(Ui.MATCH, Ui.MATCH))
+        addView(item.accent, Ui.frame(Ui.dp(this@MainActivity, 6), Ui.dp(this@MainActivity, 56), Gravity.START or Gravity.CENTER_VERTICAL))
+    }
+
+    private fun screenFor(sec: Section): Screen = screens.getOrPut(sec) {
+        when (sec) {
+            Section.HOME -> HomeScreen(this) { select(Section.TEST) }
+            Section.SETTINGS -> SettingsScreen(this)
+            Section.TEST -> TestScreen(this)
+            Section.RECORDS -> RecordsScreen(this)
+            Section.HELP -> HelpScreen(this) { select(Section.HOME) }
+        }
+    }
+
+    // ── 화면 바꾸기 ─────────────────────────────────────────────
+    private fun select(sec: Section) {
+        current?.let { screens[it]?.onHide() }
+        current = sec
+
+        navItems.forEach { (s, item) ->
+            val on = s == sec
+            item.accent.visibility = if (on) View.VISIBLE else View.INVISIBLE
+            item.label.setTextColor(if (on) Ui.TEXT else Ui.SUB)
+            item.icon.setImageDrawable(PathIcon(s.icon, if (on) Ui.TEXT else Ui.SUB, 1.7f))
+            item.row.background = if (on)
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Ui.NAV_LEFT, Ui.NAV_RIGHT)).apply {
+                    cornerRadius = Ui.dp(this@MainActivity, 22).toFloat()
+                }
+            else null
+        }
+
+        val screen = screenFor(sec)
+        content.removeAllViews()
+        content.addView(screen.view, Ui.frame(Ui.MATCH, Ui.MATCH))
+        screen.onShow()
+    }
+
+    companion object {
+        private const val KEY_SECTION = "section"
     }
 }
