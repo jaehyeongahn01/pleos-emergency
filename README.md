@@ -16,10 +16,9 @@
 
 <img src="docs/images/gangdo_main.png" width="860" alt="강도 몰래 신고 메인 이미지">
 
-<video src="https://github.com/jaehyeongahn01/pleos-emergency/raw/main/docs/demo/gangdo_demo_v0.3.0.mp4" width="860" controls muted></video>
+<a href="docs/demo/gangdo_demo_v0.3.0.mp4"><img src="docs/demo/gangdo_demo_v0.3.0_preview.gif" width="860" alt="강도 몰래 신고 시연 영상 미리보기"></a>
 
-**[▶ 시연 영상 보기 (v0.3.0 새 화면)](docs/demo/gangdo_demo_v0.3.0.mp4)**  
-<sub>[이전 버전(v0.2.0) 시연 영상](docs/pleos-emergency_upload/docs/demo/gangdo_main_mov.mp4)</sub>
+**[▶ 원본 시연 영상 보기 (MP4)](docs/demo/gangdo_demo_v0.3.0.mp4)**
 
 </div>
 
